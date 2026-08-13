@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.vscode/
+
+# Test-only data from validating the pipeline against a second stock
+data/ADANIENT.csv
+data/ADANIENT_recent10y.csv
+
+# Superseded sample data from before the OHLCV refactor
+/stocks.csv
