@@ -77,7 +77,8 @@ Enhanced Random Walk/
 │   ├── portfolio.py         # backtest execution + Buy & Hold benchmark
 │   ├── metrics.py           # returns, cumulative return, drawdown
 │   └── visualization.py     # the three deliverable charts
-└── main.py                  # orchestrates all phases end to end
+├── main.py                  # orchestrates all phases end to end (CLI)
+└── app.py                   # interactive Streamlit UI (same modules, no CLI editing)
 ```
 
 Every module works on **any** CSV with the schema below — no ticker is ever
@@ -116,6 +117,37 @@ Monte Carlo demo, score every historical day, generate signals, backtest,
 compute metrics, render charts, and compare against Buy & Hold — printing
 progress and verification stats for each phase, and saving all charts to
 `plots/`.
+
+## Interactive UI
+
+```bash
+streamlit run app.py
+```
+
+Opens a browser UI for anyone reviewing this project without needing to
+edit code:
+
+- **Upload any stock's OHLCV CSV** (or leave it blank to use the bundled
+  sample dataset) and re-run the entire pipeline against it.
+- **Every config value** from the table below is a sidebar control —
+  rolling window, MA periods, Monte Carlo horizon/simulation count, signal
+  thresholds, initial capital, transaction cost.
+- **Results in tabs**: strategy overview chart, the Monte Carlo
+  probability series, signal counts with example reasons, the executed
+  trade log, and the Buy & Hold comparison — plus a "Raw data" tab with a
+  full download of the resulting dataset (every indicator, signal, and
+  backtest column) so results can be independently verified in a
+  spreadsheet, not just trusted on faith.
+- **Bad input is rejected with a clear message, not a stack trace or a
+  silent guess** — missing required columns, an unparseable date format,
+  or a file too short to warm up the moving averages all show a specific
+  error explaining what's wrong and how to fix it.
+
+`app.py` is a thin orchestration layer — it calls the exact same `src/`
+functions as `main.py`, in the same order, with no duplicated logic. A run
+through the UI with default settings on the bundled dataset produces the
+same numbers as `python main.py` (Final Value 128,699.73 vs. 242,443.16,
+28.70% vs. 142.44% total return) — verified when this UI was built.
 
 ## Configuration
 
