@@ -1,5 +1,8 @@
 # Enhanced Random Walk Trading Strategy
 
+**Quick start:** `pip install -r requirements.txt` → `python main.py` (CLI
+backtest + charts) → `streamlit run app.py` (interactive UI).
+
 A quantitative trading system for a single stock at a time, built around the
 idea that a pure Random Walk model is a weak *decision-maker* but a good
 *probabilistic baseline* — Monte Carlo simulation on the stock's own
@@ -53,32 +56,54 @@ which maps to a `BUY` / `SELL` / `HOLD` decision with a human-readable
 
 ![Strategy vs Buy & Hold portfolio value](plots/portfolio_vs_benchmark.png)
 
-On the included 10-year sample dataset (~2,500 trading days), the strategy
-returned **28.70%** total return with a **-18.06%** max drawdown, versus
-Buy & Hold's **142.44%** return and **-24.51%** max drawdown. The strategy
-underperformed on raw return but held up better in drawdowns — reported here
-exactly as computed, not adjusted to look better. See
-[Assumptions & limitations](#assumptions--limitations) for why this
-particular result shouldn't be read as "the strategy doesn't work" in
-general.
+## Results
+
+**Data:** one stock's daily OHLCV, 2013-04-22 to 2023-04-21 (2,519 rows),
+`data/sample_ohlcv.csv`. The ticker and data source were not recorded when
+the file was added; it does **not** match SBIN.NS or ICICIBANK.NS price
+history. See [`data/README.md`](data/README.md).
+
+Default settings, Monte Carlo seed 123, risk-free rate 0. Strategy costs are
+charged per side on every execution; Buy & Hold is shown without costs (its
+single entry would cost 10 bps once).
+
+| | Total return | CAGR | Volatility | Sharpe | Max drawdown | Calmar | Trades |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Strategy (0 bps) | 28.70% | 2.56% | 9.85% | 0.31 | −18.06% | 0.14 | 65 |
+| Strategy (10 bps) | 20.61% | 1.89% | 9.86% | 0.24 | −18.87% | 0.10 | 65 |
+| Buy & Hold | 142.44% | 9.26% | 14.66% | 0.68 | −24.51% | 0.38 | 1 |
+
+"Trades" counts executions (33 buys, 32 sells). The strategy was in the
+market on 67% of days and won 13 of its 32 completed round trips (41%).
+
+**Reading the result honestly:** the strategy lowered volatility (9.9% vs.
+14.7%) and max drawdown (−18.1% vs. −24.5%), but it did **not** beat Buy &
+Hold on a risk-adjusted basis on this sample: its Sharpe (0.31) and Calmar
+(0.14) are both well below Buy & Hold's (0.68 and 0.38), and 10 bps of
+costs pull the Sharpe down further to 0.24. Results are reported exactly
+as computed; no threshold was tuned after the fact. Run `python main.py` to reproduce the
+0 bps row (set `transaction_cost_pct=0.001` in `PipelineConfig` for the
+10 bps row).
 
 ## Project structure
 
 ```
-Enhanced Random Walk/
-├── data/                    # OHLCV CSVs, one file per stock
+Enhanced-Random-walk/
+├── data/                    # sample OHLCV CSV + provenance notes
 ├── plots/                   # generated charts (see below)
-├── outputs/                 # reserved for future non-plot outputs
+├── outputs/                 # experiment results (seed_sweep.csv)
+├── experiments/             # calibration, seed sweep, closed-form checks
 ├── src/
 │   ├── data_loader.py       # CSV loading + dividend/split-adjusted OHLC
 │   ├── indicators.py        # log returns, MA20/MA50, rolling mu/sigma, VWAP
 │   ├── random_walk.py       # Monte Carlo engine + historical Prob_Up
 │   ├── signals.py           # BUY/SELL/HOLD scoring engine
 │   ├── portfolio.py         # backtest execution + Buy & Hold benchmark
-│   ├── metrics.py           # returns, cumulative return, drawdown
+│   ├── metrics.py           # returns, drawdown, CAGR, Sharpe, Sortino, Calmar
 │   └── visualization.py     # the three deliverable charts
+├── pipeline.py              # PipelineConfig + run_pipeline(), shared by main/app
 ├── main.py                  # orchestrates all phases end to end (CLI)
-└── app.py                   # interactive Streamlit UI (same modules, no CLI editing)
+└── app.py                   # interactive Streamlit UI (same pipeline, no CLI editing)
 ```
 
 Every module works on **any** CSV with the schema below — no ticker is ever
@@ -151,23 +176,25 @@ same numbers as `python main.py` (Final Value 128,699.73 vs. 242,443.16,
 
 ## Configuration
 
-All in the config block at the top of `main.py`:
+`DATA_PATH` is set at the top of `main.py`. Every other parameter is a field
+of `PipelineConfig` in `pipeline.py`:
 
-| Variable | Default | Meaning |
+| Field | Default | Meaning |
 |---|---|---|
-| `DATA_PATH` | `data/sample_ohlcv.csv` | which stock's CSV to load |
-| `PRICE_COLUMN` | `Adj Close` | price basis for returns + moving averages |
-| `ROLLING_WINDOW` | `20` | window for rolling mu, sigma, VWAP |
-| `MA_SHORT` / `MA_LONG` | `20` / `50` | moving average periods |
-| `FORECAST_HORIZON` | `5` | trading days the Monte Carlo simulates ahead |
-| `N_SIMULATIONS` | `1000` | paths per Monte Carlo run |
-| `BUY_PROBABILITY_THRESHOLD` | `0.70` | `Prob_Up` above this scores bullish |
-| `SELL_PROBABILITY_THRESHOLD` | `0.30` | `Prob_Up` below this scores bearish |
-| `BUY_SCORE_THRESHOLD` | `2` | total score at/above this → BUY |
-| `SELL_SCORE_THRESHOLD` | `-2` | total score at/below this → SELL |
-| `INITIAL_CAPITAL` | `100,000` | starting backtest capital |
-| `EXECUTION_PRICE_COLUMN` | `Adj Open` | next-day execution price |
-| `TRANSACTION_COST_PCT` | `0.0` | per-trade cost, off by default |
+| `price_column` | `Adj Close` | price basis for returns + moving averages |
+| `rolling_window` | `20` | window for rolling mu, sigma, VWAP |
+| `ma_short` / `ma_long` | `20` / `50` | moving average periods |
+| `forecast_horizon` | `5` | trading days the Monte Carlo simulates ahead |
+| `n_simulations` | `1000` | paths per Monte Carlo run |
+| `prob_up_seed` | `123` | Monte Carlo seed (results vary by seed; see `experiments/seed_sweep.py`) |
+| `buy_probability_threshold` | `0.70` | `Prob_Up` above this scores bullish |
+| `sell_probability_threshold` | `0.30` | `Prob_Up` below this scores bearish |
+| `buy_score_threshold` | `2` | total score at/above this → BUY |
+| `sell_score_threshold` | `-2` | total score at/below this → SELL |
+| `initial_capital` | `100,000` | starting backtest capital |
+| `execution_price_column` | `Adj Open` | next-day execution price |
+| `transaction_cost_pct` | `0.0` | cost per side as a fraction of trade value, off by default |
+| `risk_free_rate` | `0.0` | annual rate used by Sharpe and Sortino |
 
 ## Signal scoring
 
@@ -209,9 +236,11 @@ day *t*'s own close — see `portfolio.run_backtest` for the full reasoning.
   something to normalize away.
 - One stock's backtest result is one data point. The included sample
   underperformed Buy & Hold on raw return during a strong, sustained
-  uptrend — expected for any strategy that spends time out of the market —
-  while cutting max drawdown noticeably. Different market regimes (more
-  chop, a real bear market) could tell a different story. No thresholds
+  uptrend — expected for any strategy that spends time out of the market.
+  It also had lower volatility and a smaller max drawdown, but a lower
+  Sharpe and Calmar than Buy & Hold, so it did not beat Buy & Hold on a
+  risk-adjusted basis either. Different market regimes (more chop, a real
+  bear market) could tell a different story. No thresholds
   were tuned after the fact to make results look better.
 
 ## Roadmap
