@@ -11,7 +11,7 @@ from src.visualization import plot_strategy_overview, plot_portfolio_value, plot
 # Configuration -- change these to point at a different stock / parameters.
 # Nothing below this block should ever reference a specific ticker.
 # ---------------------------------------------------------------------------
-DATA_PATH = "data/sample_stock_2013_2023.csv"
+DATA_PATH = "data/sample_ohlcv.csv"
 MC_DEMO_SEED = 42  # reproducibility for the one-off Phase 4 demo only
 
 config = PipelineConfig()  # published defaults -- see pipeline.py for every field

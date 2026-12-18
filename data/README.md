@@ -2,14 +2,14 @@
 
 | field | value |
 |---|---|
-| file | `sample_stock_2013_2023.csv` |
+| file | `sample_ohlcv.csv` |
 | ticker | **unknown** |
 | exchange | **unknown** |
 | source | **unknown** |
 | downloaded | **unknown** |
 | rows | 2,519 (2013-04-22 to 2023-04-21) |
 | adjustment | `Adj Close` is dividend/split back-adjusted by whatever provider originally produced this file. Open/High/Low are re-based to the same daily factor by `src/data_loader.adjust_ohlc`. **Volume is NOT split-adjusted** — a stock split would show as a jump in raw share volume with no real change in dollar trading activity, and nothing in this pipeline corrects for that. |
-| why this name | This file was handed into the project already extracted from a two-stock (SBIN/ICICIBANK) toy dataset, before this project tracked data provenance at all. By the time that gap was noticed, neither the original ticker nor the source was recorded anywhere, and nobody working on the project could recall it. Renamed from `stocks_test.csv.csv` to `sample_stock_2013_2023.csv` to at least stop implying a false identity — this is honest about being an untraced sample, not a named, verifiable security. |
+| why this name | This file was handed into the project already extracted from a two-stock (SBIN/ICICIBANK) toy dataset, before this project tracked data provenance at all. By the time that gap was noticed, neither the original ticker nor the source was recorded anywhere, and nobody working on the project could recall it. Renamed from `stocks_test.csv.csv` to `sample_ohlcv.csv` to drop the double extension and stop implying a false identity — this is honest about being an untraced sample, not a named, verifiable security. |
 
 ## What this means for every number in this repo
 

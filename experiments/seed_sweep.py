@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from pipeline import PipelineConfig, run_pipeline
 
-DATA_PATH = "data/sample_stock_2013_2023.csv"
+DATA_PATH = "data/sample_ohlcv.csv"
 BASELINE_SEED = 123
 N_SEEDS = 20
 

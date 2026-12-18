@@ -37,7 +37,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from pipeline import PipelineConfig, build_features
 from src.random_walk import simulate_monte_carlo_paths
 
-DATA_PATH = "data/sample_stock_2013_2023.csv"
+DATA_PATH = "data/sample_ohlcv.csv"
 
 
 def closed_form_prob_up(mu, sigma, horizon):

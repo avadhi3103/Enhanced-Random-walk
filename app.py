@@ -118,7 +118,7 @@ if not run_clicked:
 # messages here are a UI concern, not something pipeline.py needs to know
 # about, so this validation stays in app.py.
 # ---------------------------------------------------------------------------
-data_source = uploaded_file if uploaded_file is not None else "data/sample_stock_2013_2023.csv"
+data_source = uploaded_file if uploaded_file is not None else "data/sample_ohlcv.csv"
 
 with st.status("Running the pipeline...", expanded=True) as status:
     st.write("Validating input")

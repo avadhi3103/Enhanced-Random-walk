@@ -155,7 +155,7 @@ All in the config block at the top of `main.py`:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `DATA_PATH` | `data/sample_stock_2013_2023.csv` | which stock's CSV to load |
+| `DATA_PATH` | `data/sample_ohlcv.csv` | which stock's CSV to load |
 | `PRICE_COLUMN` | `Adj Close` | price basis for returns + moving averages |
 | `ROLLING_WINDOW` | `20` | window for rolling mu, sigma, VWAP |
 | `MA_SHORT` / `MA_LONG` | `20` / `50` | moving average periods |
