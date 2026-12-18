@@ -143,6 +143,21 @@ compute metrics, render charts, and compare against Buy & Hold — printing
 progress and verification stats for each phase, and saving all charts to
 `plots/`.
 
+## Running tests
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest -q
+```
+
+The suite in `tests/` uses small synthetic price series and runs in a few
+seconds. It checks that signals execute at the next day's `Adj Open` (no
+look-ahead), that drawdown is never positive, that Buy & Hold value equals
+shares × price + leftover cash, that `adjust_ohlc` rescales Open/High/Low by
+`Adj Close / Close`, that seeded Monte Carlo runs are reproducible with
+`Prob_Up` in [0, 1], and the risk metrics. GitHub Actions runs it on every
+push.
+
 ## Interactive UI
 
 ```bash
