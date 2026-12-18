@@ -3,41 +3,23 @@ Interactive UI for the Enhanced Random Walk Trading Strategy.
 
 Lets someone reviewing this project (e.g. an interviewer) upload their own
 OHLCV CSV, adjust the strategy's config in the sidebar, and watch the same
-10-phase pipeline from main.py run end to end with live charts -- without
-touching any code. Every calculation here calls the exact same functions
-in src/ that main.py uses; this file is purely an interactive orchestration
-layer, not a second implementation of the strategy.
+pipeline from main.py run end to end with live charts -- without touching
+any code. Both main.py and this file call pipeline.run_pipeline(), so the
+actual computation is never duplicated between them.
 
 Run with:
     streamlit run app.py
 """
 
 import os
-import time
 
-import numpy as np
 import pandas as pd
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import streamlit as st
 
-from src.data_loader import load_stock_data, adjust_ohlc
-from src.indicators import (
-    calculate_log_returns,
-    calculate_moving_average,
-    calculate_rolling_mean,
-    calculate_rolling_volatility,
-    calculate_vwap,
-)
-from src.random_walk import (
-    simulate_monte_carlo_paths,
-    summarize_simulation,
-    compute_historical_prob_up,
-)
-from src.signals import generate_signals
-from src.portfolio import run_backtest, run_buy_and_hold
-from src.metrics import summarize_performance
+from pipeline import PipelineConfig, run_pipeline
 from src.visualization import plot_strategy_overview, plot_portfolio_value, plot_drawdown
 
 REQUIRED_COLUMNS = ["Date", "Open", "High", "Low", "Close", "Volume"]
@@ -55,7 +37,7 @@ plt.style.use("ggplot")
 
 
 # ---------------------------------------------------------------------------
-# Sidebar: data source + configuration (mirrors main.py's config block)
+# Sidebar: data source + configuration (mirrors pipeline.PipelineConfig)
 # ---------------------------------------------------------------------------
 st.sidebar.title("Configuration")
 
@@ -86,6 +68,11 @@ ma_long = st.sidebar.number_input("Long moving average", 10, 300, 50)
 st.sidebar.subheader("Monte Carlo")
 forecast_horizon = st.sidebar.number_input("Forecast horizon (days)", 1, 60, 5)
 n_simulations = st.sidebar.number_input("Simulations per day", 100, 20000, 1000, step=100)
+prob_up_seed = st.sidebar.number_input(
+    "Random seed", 0, 999999, 123,
+    help="Different seeds can produce meaningfully different backtest results "
+         "-- see the Monte Carlo tab after running.",
+)
 
 st.sidebar.subheader("Signal thresholds")
 buy_prob_threshold = st.sidebar.slider("Buy probability threshold", 0.5, 0.99, 0.70)
@@ -115,9 +102,9 @@ st.markdown(
 )
 
 
-def validate_columns(df):
-    missing = [c for c in REQUIRED_COLUMNS if c not in df.columns]
-    if not no_adj_close and "Adj Close" not in df.columns:
+def validate_columns(raw_df):
+    missing = [c for c in REQUIRED_COLUMNS if c not in raw_df.columns]
+    if not no_adj_close and "Adj Close" not in raw_df.columns:
         missing.append("Adj Close")
     return missing
 
@@ -127,12 +114,14 @@ if not run_clicked:
     st.stop()
 
 # ---------------------------------------------------------------------------
-# Phase 1: Load data
+# Validate input before handing it to the pipeline -- friendly error
+# messages here are a UI concern, not something pipeline.py needs to know
+# about, so this validation stays in app.py.
 # ---------------------------------------------------------------------------
-data_source = uploaded_file if uploaded_file is not None else "data/stocks_test.csv.csv"
+data_source = uploaded_file if uploaded_file is not None else "data/sample_stock_2013_2023.csv"
 
 with st.status("Running the pipeline...", expanded=True) as status:
-    st.write("Phase 1/10 -- loading data")
+    st.write("Validating input")
     try:
         raw_check = pd.read_csv(data_source)
         if uploaded_file is not None:
@@ -152,116 +141,70 @@ with st.status("Running the pipeline...", expanded=True) as status:
         )
         st.stop()
 
-    try:
-        df = load_stock_data(data_source, date_format=date_format)
-    except Exception as e:
-        status.update(label="Date parsing failed", state="error")
+    if len(raw_check) < ma_long + 1:
+        status.update(label="Not enough data", state="error")
         st.error(
-            f"Could not parse the Date column with format '{date_format}': {e}. "
-            f"Try a different date format in the sidebar."
+            f"This dataset has too few rows ({len(raw_check)}) to warm up the "
+            f"indicators (needs at least {ma_long + 1} rows for a {ma_long}-day "
+            f"moving average). Upload a longer history or lower the MA/window sizes."
         )
         st.stop()
 
     if no_adj_close:
-        df["Adj Close"] = df["Close"]
+        # load_stock_data reads the file itself; inject a stand-in Adj Close
+        # by pre-processing raw_check and handing THAT to the pipeline instead
+        # of the original file/buffer, since adjust_ohlc requires Adj Close.
+        raw_check["Date"] = pd.to_datetime(raw_check["Date"], format=date_format)
+        raw_check["Adj Close"] = raw_check["Close"]
+        data_source = raw_check.to_csv(index=False)
+        import io
+        data_source = io.StringIO(data_source)
+        run_date_format = "%Y-%m-%d"
+    else:
+        run_date_format = date_format
 
-    df = adjust_ohlc(df)
-    price_column = "Adj Close"
+    st.write(f"Running pipeline ({n_simulations} sims x {forecast_horizon}d Monte Carlo, "
+             f"seed {prob_up_seed})")
 
-    # -----------------------------------------------------------------
-    # Phase 2-3: Indicators
-    # -----------------------------------------------------------------
-    st.write("Phase 2-3/10 -- computing indicators (returns, MA, VWAP)")
-    df = calculate_log_returns(df, price_col=price_column)
-    df = calculate_moving_average(df, price_col=price_column, window=ma_short)
-    df = calculate_moving_average(df, price_col=price_column, window=ma_long)
-    df = calculate_rolling_mean(df, return_col="Return", window=rolling_window)
-    df = calculate_rolling_volatility(df, return_col="Return", window=rolling_window)
-    df = calculate_vwap(
-        df, window=rolling_window,
-        high_col="Adj High", low_col="Adj Low", close_col=price_column,
-    )
-
-    if df.dropna(subset=["Return", f"MA{ma_short}", f"MA{ma_long}",
-                         "Rolling_Mean", "Rolling_Volatility", "VWAP"]).empty:
-        status.update(label="Not enough data", state="error")
-        st.error(
-            f"This dataset has too few rows to warm up the indicators "
-            f"(needs at least {ma_long + 1} rows for a {ma_long}-day moving "
-            f"average). Upload a longer history or lower the MA/window sizes."
-        )
-        st.stop()
-
-    # -----------------------------------------------------------------
-    # Phase 4-5: Monte Carlo engine + historical Prob_Up
-    # -----------------------------------------------------------------
-    st.write(f"Phase 4-5/10 -- Monte Carlo ({n_simulations} sims x {forecast_horizon}d) for every day")
-    t0 = time.time()
-    df["Prob_Up"] = compute_historical_prob_up(
-        df, price_col=price_column, horizon=forecast_horizon,
-        n_simulations=n_simulations, seed=123,
-    )
-    mc_elapsed = time.time() - t0
-
-    # -----------------------------------------------------------------
-    # Phase 6: Signals
-    # -----------------------------------------------------------------
-    st.write("Phase 6/10 -- generating BUY/SELL/HOLD signals")
-    df = generate_signals(
-        df, price_col=price_column,
-        ma_short_col=f"MA{ma_short}", ma_long_col=f"MA{ma_long}",
-        buy_prob_threshold=buy_prob_threshold, sell_prob_threshold=sell_prob_threshold,
-        buy_score_threshold=buy_score_threshold, sell_score_threshold=sell_score_threshold,
-    )
-
-    # -----------------------------------------------------------------
-    # Phase 7: Backtest
-    # -----------------------------------------------------------------
-    st.write("Phase 7/10 -- running the portfolio backtest")
-    backtest = run_backtest(
-        df, signal_col="Signal", mark_price_col=price_column,
-        execution_price_col="Adj Open", initial_capital=initial_capital,
+    config = PipelineConfig(
+        rolling_window=rolling_window,
+        ma_short=ma_short,
+        ma_long=ma_long,
+        forecast_horizon=forecast_horizon,
+        n_simulations=n_simulations,
+        prob_up_seed=prob_up_seed,
+        buy_probability_threshold=buy_prob_threshold,
+        sell_probability_threshold=sell_prob_threshold,
+        buy_score_threshold=buy_score_threshold,
+        sell_score_threshold=sell_score_threshold,
+        initial_capital=initial_capital,
         transaction_cost_pct=transaction_cost_pct,
     )
-    df = pd.concat([df, backtest], axis=1)
 
-    # -----------------------------------------------------------------
-    # Phase 8: Metrics
-    # -----------------------------------------------------------------
-    st.write("Phase 8/10 -- computing performance metrics")
-    perf = summarize_performance(df["Portfolio_Value"], initial_capital, dates=df["Date"], label="Strategy")
-    df["Daily_Return"] = perf["daily_returns"]
-    df["Cumulative_Return"] = perf["cumulative_return"]
-    df["Running_Peak"] = perf["running_peak"]
-    df["Drawdown"] = perf["drawdown"]
+    try:
+        result = run_pipeline(data_source, config, date_format=run_date_format)
+    except Exception as e:
+        status.update(label="Pipeline failed", state="error")
+        st.error(f"The pipeline raised an error: {e}")
+        st.stop()
 
-    # -----------------------------------------------------------------
-    # Phase 9: Visualization
-    # -----------------------------------------------------------------
-    st.write("Phase 9/10 -- rendering charts")
+    df = result.df
+    perf = result.perf
+    bh_perf = result.bh_perf
+    price_column = config.price_column
+
+    st.write("Rendering charts")
     plot_strategy_overview(df, price_col=price_column, ma_short_col=f"MA{ma_short}",
                             ma_long_col=f"MA{ma_long}", vwap_col="VWAP")
     plot_portfolio_value(df, initial_capital=initial_capital)
     plot_drawdown(df)
-
-    # -----------------------------------------------------------------
-    # Phase 10: Buy & Hold benchmark
-    # -----------------------------------------------------------------
-    st.write("Phase 10/10 -- Buy & Hold benchmark")
-    bh = run_buy_and_hold(df, mark_price_col=price_column,
-                           execution_price_col="Adj Open", initial_capital=initial_capital)
-    df["BH_Portfolio_Value"] = bh["Portfolio_Value"]
-    bh_perf = summarize_performance(df["BH_Portfolio_Value"], initial_capital, dates=df["Date"], label="Buy & Hold")
-    df["BH_Cumulative_Return"] = bh_perf["cumulative_return"]
-    df["BH_Drawdown"] = bh_perf["drawdown"]
-
     plot_portfolio_value(df, benchmark_col="BH_Portfolio_Value", initial_capital=initial_capital,
                           save_path="plots/portfolio_vs_benchmark.png")
     plot_drawdown(df, benchmark_drawdown_col="BH_Drawdown", save_path="plots/drawdown_vs_benchmark.png")
 
     status.update(label="Pipeline complete", state="complete")
 
-st.success(f"Done -- {len(df)} rows, Monte Carlo scored {df['Prob_Up'].notna().sum()} days in {mc_elapsed:.1f}s.")
+st.success(f"Done -- {len(df)} rows, Monte Carlo scored {df['Prob_Up'].notna().sum()} days.")
 
 # ---------------------------------------------------------------------------
 # Results
@@ -278,7 +221,9 @@ with tab_mc:
     st.subheader("Monte Carlo probability over time")
     st.caption(
         "For every day, mu_t/sigma_t come only from that day's trailing "
-        f"{rolling_window}-day window -- no future data is used."
+        f"{rolling_window}-day window -- no future data is used. Note: with "
+        f"only {n_simulations} simulated paths, Prob_Up carries real sampling "
+        "noise -- see the project's verification scripts for how much."
     )
     last = df.dropna(subset=["Prob_Up"]).iloc[-1]
     c1, c2, c3 = st.columns(3)

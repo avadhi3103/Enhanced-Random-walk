@@ -1,4 +1,6 @@
-pandas
-numpy
-matplotlib
-streamlit
+pandas==3.0.5
+numpy==2.5.1
+matplotlib==3.11.1
+streamlit==1.61.1
+scipy==1.18.1
+pytest==9.1.1
