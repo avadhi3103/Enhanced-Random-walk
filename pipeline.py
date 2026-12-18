@@ -28,7 +28,7 @@ from src.indicators import (
 from src.random_walk import compute_historical_prob_up
 from src.signals import generate_signals
 from src.portfolio import run_backtest, run_buy_and_hold
-from src.metrics import summarize_performance
+from src.metrics import summarize_performance, compute_risk_metrics
 
 
 @dataclass
@@ -57,6 +57,8 @@ class PipelineConfig:
     initial_capital: float = 100_000.0
     execution_price_column: str = "Adj Open"
     transaction_cost_pct: float = 0.0
+    # Annual risk-free rate used by Sharpe/Sortino (0.0 = excess over zero).
+    risk_free_rate: float = 0.0
 
 
 @dataclass
@@ -143,8 +145,9 @@ def run_pipeline(data_source, config: PipelineConfig = None,
                   (Cash/Shares/Portfolio_Value/Trade/...), Daily_Return/
                   Cumulative_Return/Drawdown, and the Buy & Hold columns
                   (BH_Portfolio_Value/BH_Cumulative_Return/BH_Drawdown).
-        perf   -- summarize_performance() dict for the strategy.
-        bh_perf-- summarize_performance() dict for Buy & Hold.
+        perf   -- summarize_performance() dict for the strategy, plus the
+                  compute_risk_metrics() keys (cagr, sharpe, sortino, ...).
+        bh_perf-- the same for Buy & Hold.
     """
     if config is None:
         config = PipelineConfig()
@@ -175,6 +178,12 @@ def run_pipeline(data_source, config: PipelineConfig = None,
     df["Cumulative_Return"] = perf["cumulative_return"]
     df["Running_Peak"] = perf["running_peak"]
     df["Drawdown"] = perf["drawdown"]
+    perf.update(compute_risk_metrics(
+        df["Portfolio_Value"], perf["max_drawdown"],
+        shares=df["Shares"], trade=df["Trade"], cash=df["Cash"],
+        initial_capital=config.initial_capital,
+        risk_free_rate=config.risk_free_rate,
+    ))
 
     bh = run_buy_and_hold(
         df, mark_price_col=config.price_column,
@@ -187,5 +196,10 @@ def run_pipeline(data_source, config: PipelineConfig = None,
     )
     df["BH_Cumulative_Return"] = bh_perf["cumulative_return"]
     df["BH_Drawdown"] = bh_perf["drawdown"]
+    bh_perf.update(compute_risk_metrics(
+        df["BH_Portfolio_Value"], bh_perf["max_drawdown"],
+        shares=bh["Shares"], n_trades=1 if bh["Shares"].iloc[0] > 0 else 0,
+        risk_free_rate=config.risk_free_rate,
+    ))
 
     return PipelineResult(df=df, perf=perf, bh_perf=bh_perf, config=config)

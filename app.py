@@ -85,6 +85,9 @@ initial_capital = st.sidebar.number_input("Initial capital", 1_000.0, 100_000_00
 transaction_cost_pct = st.sidebar.number_input(
     "Transaction cost (%, per trade)", 0.0, 5.0, 0.0, step=0.05
 ) / 100
+risk_free_rate = st.sidebar.number_input(
+    "Risk-free rate (%, annual, for Sharpe/Sortino)", 0.0, 20.0, 0.0, step=0.25
+) / 100
 
 run_clicked = st.sidebar.button("Run pipeline", type="primary")
 
@@ -179,6 +182,7 @@ with st.status("Running the pipeline...", expanded=True) as status:
         sell_score_threshold=sell_score_threshold,
         initial_capital=initial_capital,
         transaction_cost_pct=transaction_cost_pct,
+        risk_free_rate=risk_free_rate,
     )
 
     try:
@@ -260,19 +264,43 @@ with tab_backtest:
 
 with tab_benchmark:
     st.subheader("Strategy vs Buy & Hold")
-    c1, c2 = st.columns(2)
-    with c1:
-        st.markdown("**Strategy**")
-        st.metric("Final value", f"{perf['final_value']:,.2f}")
-        st.metric("Net profit", f"{perf['net_profit']:,.2f}")
-        st.metric("Total return", f"{perf['total_return']:.2%}")
-        st.metric("Max drawdown", f"{perf['max_drawdown']:.2%}")
-    with c2:
-        st.markdown("**Buy & Hold**")
-        st.metric("Final value", f"{bh_perf['final_value']:,.2f}")
-        st.metric("Net profit", f"{bh_perf['net_profit']:,.2f}")
-        st.metric("Total return", f"{bh_perf['total_return']:.2%}")
-        st.metric("Max drawdown", f"{bh_perf['max_drawdown']:.2%}")
+
+    def _fmt(value, kind):
+        if value is None or (isinstance(value, float) and pd.isna(value)):
+            return "n/a"
+        return {
+            "money": f"{value:,.2f}",
+            "pct": f"{value:.2%}",
+            "int": f"{value:.0f}",
+        }.get(kind, f"{value:.2f}")
+
+    comparison_rows = [
+        ("Final value", "final_value", "money"),
+        ("Net profit", "net_profit", "money"),
+        ("Total return", "total_return", "pct"),
+        ("CAGR", "cagr", "pct"),
+        ("Annualised volatility", "annual_volatility", "pct"),
+        ("Sharpe", "sharpe", "ratio"),
+        ("Sortino", "sortino", "ratio"),
+        ("Max drawdown", "max_drawdown", "pct"),
+        ("Calmar", "calmar", "ratio"),
+        ("Trades (executions)", "n_trades", "int"),
+        ("Round-trip win rate", "win_rate", "pct"),
+        ("Time in market", "time_in_market", "pct"),
+    ]
+    comparison = pd.DataFrame(
+        {
+            "Strategy": [_fmt(perf[k], kind) for _, k, kind in comparison_rows],
+            "Buy & Hold": [_fmt(bh_perf[k], kind) for _, k, kind in comparison_rows],
+        },
+        index=[name for name, _, _ in comparison_rows],
+    )
+    st.table(comparison)
+    st.caption(
+        f"Risk-free rate {config.risk_free_rate:.2%} p.a.; transaction cost "
+        f"{config.transaction_cost_pct:.2%} per side (strategy only). Win rate is "
+        f"over {perf['round_trips']} completed round trips."
+    )
 
     gap = perf["total_return"] - bh_perf["total_return"]
     verdict = "outperformed" if gap > 0 else "underperformed"

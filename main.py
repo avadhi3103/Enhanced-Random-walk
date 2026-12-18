@@ -342,11 +342,39 @@ print("Saved plot -> plots/drawdown.png")
 # Phase 10: Buy & Hold benchmark -- already computed by run_pipeline.
 # ---------------------------------------------------------------------------
 print()
+def _fmt(value, kind):
+    if value is None or (isinstance(value, float) and np.isnan(value)):
+        return "n/a"
+    if kind == "money":
+        return f"{value:,.2f}"
+    if kind == "pct":
+        return f"{value:.2%}"
+    if kind == "int":
+        return f"{value:.0f}"
+    return f"{value:.2f}"
+
+
+comparison_rows = [
+    ("Final Value", "final_value", "money"),
+    ("Net Profit", "net_profit", "money"),
+    ("Total Return", "total_return", "pct"),
+    ("CAGR", "cagr", "pct"),
+    ("Ann. Volatility", "annual_volatility", "pct"),
+    ("Sharpe", "sharpe", "ratio"),
+    ("Sortino", "sortino", "ratio"),
+    ("Max Drawdown", "max_drawdown", "pct"),
+    ("Calmar", "calmar", "ratio"),
+    ("Trades", "n_trades", "int"),
+    ("Win Rate (RT)", "win_rate", "pct"),
+    ("Time in Market", "time_in_market", "pct"),
+]
+print(f"Risk-free rate: {config.risk_free_rate:.2%} | "
+      f"Transaction cost: {config.transaction_cost_pct:.2%} per side")
 print(f"{'Metric':<16}{'Strategy':>18}{'Buy & Hold':>18}")
-print(f"{'Final Value':<16}{perf['final_value']:>18,.2f}{bh_perf['final_value']:>18,.2f}")
-print(f"{'Net Profit':<16}{perf['net_profit']:>18,.2f}{bh_perf['net_profit']:>18,.2f}")
-print(f"{'Total Return':<16}{perf['total_return']:>18.2%}{bh_perf['total_return']:>18.2%}")
-print(f"{'Max Drawdown':<16}{perf['max_drawdown']:>18.2%}{bh_perf['max_drawdown']:>18.2%}")
+for name, key, kind in comparison_rows:
+    print(f"{name:<16}{_fmt(perf[key], kind):>18}{_fmt(bh_perf[key], kind):>18}")
+print(f"(Win rate is over {perf['round_trips']} completed round trips; "
+      f"Buy & Hold has no round trips.)")
 print()
 
 return_gap = perf["total_return"] - bh_perf["total_return"]
